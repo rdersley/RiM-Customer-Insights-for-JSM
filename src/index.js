@@ -515,10 +515,12 @@ async function requireEmailAdmin(context) {
 
 define('getEmailSettings', async ({ context }) => {
   await requireEmailAdmin(context);
-  const [config, secret, schedules, log] = await Promise.all([loadEmailConfig(), loadEmailSecret(), loadSchedules(), loadEmailLog()]);
+  const [config, secret, schedules, log, settings] = await Promise.all([loadEmailConfig(), loadEmailSecret(), loadSchedules(), loadEmailLog(), loadSettings()]);
   const states = await Promise.all(schedules.map((s) => loadScheduleState(s.id)));
+  // Saved weekly reports, for schedules that email one as Excel.
+  const weeklyReports = (settings.weekly?.reports || []).map((r) => ({ id: r.id, name: r.name, organizations: r.organizations }));
   // The secret itself never leaves the server: only whether one is set.
-  return { config, secretSet: Boolean(secret), schedules: schedules.map((s, i) => ({ ...s, state: states[i] })), log };
+  return { config, secretSet: Boolean(secret), schedules: schedules.map((s, i) => ({ ...s, state: states[i] })), log, weeklyReports };
 });
 
 // payload: { config: { tenantId, clientId, sender }, secret?: new client secret }
@@ -534,12 +536,12 @@ define('saveEmailConfig', async ({ payload, context }) => {
 
 define('saveSchedule', async ({ payload, context }) => {
   await requireEmailAdmin(context);
-  const schedule = sanitizeSchedule(payload?.schedule, await listOrganizations());
+  const schedule = sanitizeSchedule(payload?.schedule, await listOrganizations(), { weeklyReports: (await loadSettings()).weekly?.reports || [] });
   const schedules = await loadSchedules();
   const rest = schedules.filter((s) => s.id !== schedule.id);
   if (rest.length >= MAX_SCHEDULES) throw new Error(`Up to ${MAX_SCHEDULES} schedules.`);
   await saveSchedules([...rest, schedule].sort((a, b) => a.name.localeCompare(b.name)));
-  console.log(`saveSchedule: ${schedule.frequency}, ${schedule.organizations.length} orgs, ${schedule.internal.length + schedule.customers.length} recipients`);
+  console.log(`saveSchedule: ${schedule.kind}, ${schedule.frequency}, ${schedule.organizations.length} orgs, ${schedule.internal.length + schedule.customers.length} recipients`);
   return { schedule };
 });
 

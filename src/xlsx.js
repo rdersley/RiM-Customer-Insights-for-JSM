@@ -136,14 +136,20 @@ export function crc32(bytes) {
   return (crc ^ 0xFFFFFFFF) >>> 0;
 }
 
-/** A zip of [path, string | Uint8Array] entries, stored without compression. */
-export function zip(entries, date = new Date()) {
+/**
+ * A zip of [path, string | Uint8Array] entries, stored without compression
+ * unless `compress` (raw deflate, e.g. node:zlib deflateRawSync on the server)
+ * is given; an entry stays stored when deflating doesn't make it smaller.
+ */
+export function zip(entries, date = new Date(), { compress = null } = {}) {
   const dosTime = ((date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1)) & 0xFFFF;
   const dosDate = (((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()) & 0xFFFF;
   const files = entries.map(([path, content]) => {
     const name = encoder.encode(path);
-    const data = typeof content === 'string' ? encoder.encode(content) : content;
-    return { name, data, crc: crc32(data) };
+    const raw = typeof content === 'string' ? encoder.encode(content) : content;
+    const packed = compress ? new Uint8Array(compress(raw)) : null;
+    const deflated = Boolean(packed) && packed.length < raw.length;
+    return { name, data: deflated ? packed : raw, size: raw.length, method: deflated ? 8 : 0, crc: crc32(raw) };
   });
   const size = files.reduce((n, f) => n + 30 + f.name.length + f.data.length + 46 + f.name.length, 0) + 22;
   const out = new Uint8Array(size);
@@ -155,14 +161,14 @@ export function zip(entries, date = new Date()) {
   const offsets = [];
   for (const f of files) {
     offsets.push(at);
-    u32(0x04034B50); u16(20); u16(0x0800); u16(0); u16(dosTime); u16(dosDate);
-    u32(f.crc); u32(f.data.length); u32(f.data.length); u16(f.name.length); u16(0);
+    u32(0x04034B50); u16(20); u16(0x0800); u16(f.method); u16(dosTime); u16(dosDate);
+    u32(f.crc); u32(f.data.length); u32(f.size); u16(f.name.length); u16(0);
     bytes(f.name); bytes(f.data);
   }
   const central = at;
   files.forEach((f, i) => {
-    u32(0x02014B50); u16(20); u16(20); u16(0x0800); u16(0); u16(dosTime); u16(dosDate);
-    u32(f.crc); u32(f.data.length); u32(f.data.length); u16(f.name.length); u16(0); u16(0); u16(0); u16(0); u32(0); u32(offsets[i]);
+    u32(0x02014B50); u16(20); u16(20); u16(0x0800); u16(f.method); u16(dosTime); u16(dosDate);
+    u32(f.crc); u32(f.data.length); u32(f.size); u16(f.name.length); u16(0); u16(0); u16(0); u16(0); u32(0); u32(offsets[i]);
     bytes(f.name);
   });
   const centralSize = at - central;
@@ -170,9 +176,9 @@ export function zip(entries, date = new Date()) {
   return out;
 }
 
-/** The .xlsx file's bytes. */
-export function workbook(sheets, date = new Date()) {
-  return zip(workbookParts(sheets), date);
+/** The .xlsx file's bytes (`options.compress`: see zip). */
+export function workbook(sheets, date = new Date(), options = {}) {
+  return zip(workbookParts(sheets), date, options);
 }
 
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

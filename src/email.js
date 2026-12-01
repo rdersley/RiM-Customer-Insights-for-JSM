@@ -35,13 +35,21 @@ export function sanitizeEmailConfig(input) {
   };
 }
 
-/** A schedule as stored, or throws with a message for the settings page. */
-export function sanitizeSchedule(input, organizations = [], { now = new Date() } = {}) {
+/**
+ * A schedule as stored, or throws with a message for the settings page.
+ * `kind` 'service' emails the service report PDF for the chosen organisations;
+ * 'weekly' emails last week's Weekly SD report as Excel (`weeklyId`, one of
+ * `weeklyReports`, the saved Settings → Weekly report list), weekly or on Send now.
+ */
+export function sanitizeSchedule(input, organizations = [], { now = new Date(), weeklyReports = [] } = {}) {
   const name = clip(input?.name, 80);
   if (!name) throw new Error('Give the schedule a name.');
+  const kind = input?.kind === 'weekly' ? 'weekly' : 'service';
+  const weekly = kind === 'weekly' ? weeklyReports.find((r) => r.id === String(input?.weeklyId ?? '')) : null;
+  if (kind === 'weekly' && !weekly) throw new Error('Choose a weekly report.');
   const known = new Map(organizations.map((o) => [String(o.id), o]));
   const seen = new Set();
-  const orgs = (Array.isArray(input?.organizations) ? input.organizations : [])
+  const orgs = weekly ? weekly.organizations.map((o) => ({ id: String(o.id), name: String(o.name) })) : (Array.isArray(input?.organizations) ? input.organizations : [])
     .map((o) => known.get(String(o?.id ?? o)))
     .filter((o) => o && !seen.has(o.id) && seen.add(o.id))
     .slice(0, 10)
@@ -50,13 +58,16 @@ export function sanitizeSchedule(input, organizations = [], { now = new Date() }
   const internal = emailList(input?.internal);
   const customers = emailList(input?.customers);
   if (!internal.length && !customers.length) throw new Error('Add at least one recipient.');
-  const frequency = ['weekly', 'monthly', 'manual'].includes(input?.frequency) ? input.frequency : 'weekly';
+  const frequencies = kind === 'weekly' ? ['weekly', 'manual'] : ['weekly', 'monthly', 'manual'];
+  const frequency = frequencies.includes(input?.frequency) ? input.frequency : 'weekly';
   return {
     id: /^s-[a-z0-9-]{4,40}$/.test(String(input?.id)) ? String(input.id) : `s-${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name,
+    kind,
+    weeklyId: weekly ? weekly.id : null,
     enabled: input?.enabled !== false,
     organizations: orgs,
-    period: EMAIL_PERIODS.includes(input?.period) ? input.period : (frequency === 'monthly' ? 'last-month' : 'last-week'),
+    period: kind === 'weekly' ? 'last-week' : EMAIL_PERIODS.includes(input?.period) ? input.period : (frequency === 'monthly' ? 'last-month' : 'last-week'),
     frequency,
     weekday: whole(input?.weekday, 1, 7, 1), // 1 = Monday
     dayOfMonth: whole(input?.dayOfMonth, 1, 28, 1),
@@ -64,7 +75,7 @@ export function sanitizeSchedule(input, organizations = [], { now = new Date() }
     timeZone: validTimeZone(input?.timeZone),
     internal,
     customers,
-    ai: input?.ai === true,
+    ai: kind === 'service' && input?.ai === true,
     subject: clip(input?.subject, 150),
     message: String(input?.message ?? '').replace(/\r\n/g, '\n').trim().slice(0, 2000),
   };
@@ -113,21 +124,29 @@ export function periodFor(schedule, now = new Date()) {
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const periodLabel = (key) => PRESETS.find((p) => p.key === key)?.label || key;
 
-/** The Graph sendMail message: customers in To (internal staff in Cc), or internal staff in To. */
-export function emailMessage(schedule, { from, to, title, fileName, pdfBase64 }) {
+/**
+ * The Graph sendMail message: customers in To (internal staff in Cc), or internal staff in To.
+ * The service report attaches the PDF (`pdfBase64`); the weekly report passes
+ * `weekText` ("23–29 November 2026"), `contentType` and `base64` (the Excel).
+ */
+export function emailMessage(schedule, { from, to, title, fileName, pdfBase64, weekText = null, contentType = 'application/pdf', base64 = pdfBase64 }) {
   const address = (a) => ({ emailAddress: { address: a } });
   const toList = schedule.customers.length ? schedule.customers : schedule.internal;
   const ccList = schedule.customers.length ? schedule.internal : [];
-  const subject = (schedule.subject || `{organisation} service report: {period}`)
-    .replace(/\{organisation\}/g, title).replace(/\{period\}/g, `${from} to ${to}`).slice(0, 200);
-  const intro = schedule.message || `Please find attached the service report for ${title}, covering ${from} to ${to} (${periodLabel(schedule.period).toLowerCase()}).`;
+  const weekly = schedule.kind === 'weekly';
+  const period = weekly ? `week ${weekText}` : `${from} to ${to}`;
+  const subject = (schedule.subject || (weekly ? `{organisation} weekly service desk report: {period}` : `{organisation} service report: {period}`))
+    .replace(/\{organisation\}/g, title).replace(/\{period\}/g, period).slice(0, 200);
+  const intro = schedule.message || (weekly
+    ? `Please find attached the weekly service desk report for ${title}, ${period} (Monday to Sunday, Irish time).`
+    : `Please find attached the service report for ${title}, covering ${from} to ${to} (${periodLabel(schedule.period).toLowerCase()}).`);
   return {
     message: {
       subject,
       body: { contentType: 'HTML', content: `<p>${escape(intro).replace(/\n/g, '<br>')}</p><p style="color:#626f86;font-size:12px">Sent by Customer Insights for Jira Service Management.</p>` },
       toRecipients: toList.map(address),
       ccRecipients: ccList.map(address),
-      attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: fileName, contentType: 'application/pdf', contentBytes: pdfBase64 }],
+      attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: fileName, contentType, contentBytes: base64 }],
     },
     saveToSentItems: true,
   };

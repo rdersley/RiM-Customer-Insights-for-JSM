@@ -53,6 +53,23 @@ test('the message: customers in To, staff in Cc, subject filled in, text escaped
   assert.deepEqual([internalOnly.toRecipients.length, internalOnly.ccRecipients.length], [1, 0]);
 });
 
+test('weekly report schedules: one of the saved weekly reports, weekly or Send now, Excel attached', () => {
+  const weeklyReports = [{ id: 'w-ryr', name: 'Ryanair', organizations: [{ id: '188', name: 'Ryanair Crew' }, { id: '189', name: 'Ryanair Hardware' }] }];
+  const input = { ...base, kind: 'weekly', weeklyId: 'w-ryr', organizations: [], frequency: 'monthly', period: 'last-90', ai: true, weekday: 2, hour: 10 };
+  const s = sanitizeSchedule(input, orgs, { weeklyReports });
+  assert.equal(s.kind, 'weekly');
+  assert.equal(s.weeklyId, 'w-ryr');
+  assert.deepEqual(s.organizations, weeklyReports[0].organizations);
+  assert.deepEqual([s.frequency, s.period, s.ai, s.weekday, s.hour], ['weekly', 'last-week', false, 2, 10]);
+  assert.throws(() => sanitizeSchedule({ ...input, weeklyId: 'w-gone' }, orgs, { weeklyReports }), /weekly report/);
+  assert.equal(sanitizeSchedule(base, orgs).kind, 'service');
+  const m = emailMessage(s, { title: 'Ryanair', weekText: '23–29 November 2026', fileName: 'ryanair-2026-11-23.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: 'UEsD' }).message;
+  assert.equal(m.subject, 'Ryanair weekly service desk report: week 23–29 November 2026');
+  assert.match(m.body.content, /weekly service desk report for Ryanair, week 23–29 November 2026/);
+  assert.deepEqual([m.attachments[0].name, m.attachments[0].contentBytes], ['ryanair-2026-11-23.xlsx', 'UEsD']);
+  assert.match(m.attachments[0].contentType, /spreadsheetml/);
+});
+
 // ---- A whole send, with Jira, storage and Microsoft mocked -----------------------------
 const store = new Map();
 const secrets = new Map([['email-client-secret', 's3cret']]);
@@ -113,4 +130,22 @@ test('a scheduled send builds the PDF and mails it through Microsoft 365', async
   assert.deepEqual(sent[1].body.message.ccRecipients, []);
   // Only internal-only sends (like this test) carry the health score, so the PDF is larger.
   assert.ok(sent[1].body.message.attachments[0].contentBytes.length > sent[0].body.message.attachments[0].contentBytes.length);
+});
+
+test('a scheduled weekly email waits, without using up its slot, until the week is built', async () => {
+  const weeklyReports = [{ id: 'w-ryr', name: 'Ryanair', organizations: [{ id: '188', name: 'Ryanair Crew' }] }];
+  const schedule = sanitizeSchedule({ ...base, kind: 'weekly', weeklyId: 'w-ryr' }, orgs, { weeklyReports });
+  store.set('email-schedules', [schedule]);
+  store.set('app-settings', { weekly: { reports: weeklyReports } });
+  const { sendSchedule } = await import('../src/emailJobs.js');
+  const before = sent.length;
+  const result = await sendSchedule(schedule.id, { slot: '2026-11-30 08', now: new Date('2026-11-30T08:30:00Z') });
+  assert.deepEqual(result, { waiting: true });
+  assert.equal(sent.length, before);
+  const state = store.get(`email-state:${schedule.id}`);
+  assert.equal(state.lastSlot, undefined);
+  assert.match(state.waiting, /23–29 November 2026 isn’t built yet/);
+  assert.equal(isEmailDue(schedule, state, new Date('2026-11-30T09:30:00Z')), true);
+  // Send now for a week not built yet fails rather than waiting.
+  assert.deepEqual(await sendSchedule(schedule.id, { reason: 'manual', now: new Date('2026-11-30T08:30:00Z') }), { failed: true });
 });

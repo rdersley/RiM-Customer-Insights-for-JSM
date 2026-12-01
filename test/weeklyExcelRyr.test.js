@@ -245,3 +245,51 @@ test('comparison rows: the same figures and colours for the page, PDF and Excel'
   assert.deepEqual(wow, { bold: undefined, tones: [null, null, 'bad'], cells: ['Created WoW %', '–', '+60%'] });
   assert.notEqual(weeklyPdfContent(record).sections[1]?.title, 'Backlog and ticket activity');
 });
+
+test('the emailed workbook: deflated zip, ticket lists read page by page, waits for the build', async () => {
+  const { deflateRawSync, inflateRawSync } = await import('node:zlib');
+  const { weeklyAttachment } = await import('../src/weeklyEmail.js');
+  const focus = [{ name: 'vPos Device', label: 'vPOS' }];
+  const report = weeklyReport({ config, week, tickets, openNow: { all: 4, byOrg: { Ryanair: 3, 'Ryanair Crew': 1 } }, builtAt: '2026-11-16T01:00:00Z' });
+  const record = { ...report, notes: sanitizeNotes({}), excel: { focus, backlog: backlogWeeks(tickets, week, { organizations: config.organizations, focus }), categories: categoryTables(tickets, week), trends: null } };
+
+  // Deflated entries unpack to the same bytes as stored ones.
+  const sheets = weeklySheets(record);
+  const date = new Date('2026-11-16T10:00:00Z');
+  const plain = workbook(sheets, date);
+  const packed = workbook(sheets, date, { compress: (d) => deflateRawSync(d) });
+  assert.ok(packed.length < plain.length);
+  const entry = (bytes) => {
+    const v = new DataView(bytes.buffer, bytes.byteOffset);
+    const nameLength = v.getUint16(26, true);
+    return { method: v.getUint16(8, true), packedSize: v.getUint32(18, true), size: v.getUint32(22, true), data: bytes.slice(30 + nameLength, 30 + nameLength + v.getUint32(18, true)) };
+  };
+  const [a, b] = [entry(plain), entry(packed)];
+  assert.equal(b.method, 8);
+  assert.equal(b.size, a.size);
+  assert.deepEqual(new Uint8Array(inflateRawSync(b.data)), a.data);
+
+  const columns = [{ label: 'Key', type: 'text', width: 12 }];
+  const calls = [];
+  const rowsFn = async (cfg, wk, list, { nextPageToken }) => {
+    calls.push(`${list}:${nextPageToken}`);
+    if (list === 'open') return nextPageToken ? { columns, rows: [{ cells: ['SD-2'], category: 'x' }], nextPageToken: '' } : { columns, rows: [{ cells: ['SD-1'], category: 'x' }], nextPageToken: 'p2' };
+    return { columns, rows: [{ cells: ['SD-5'], category: 'vPos Device' }], nextPageToken: '' };
+  };
+  const settings = { weekly: { reports: [config] }, ticketSummary: { fieldId: 'customfield_1' } };
+  const schedule = { kind: 'weekly', weeklyId: config.id };
+  const loaded = [];
+  const load = async (id, from) => { loaded.push(`${id} ${from}`); return record; };
+  // Monday 16 November: last week is 9–15 November.
+  const file = await weeklyAttachment(schedule, settings, date, { load, rowsFn });
+  assert.deepEqual(loaded, ['w-ryr 2026-11-09']);
+  assert.deepEqual(calls, ['open:', 'open:p2', 'created:']);
+  assert.equal(file.tickets, 3);
+  assert.equal(file.weekText, '9–15 November 2026');
+  assert.equal(file.fileName, 'ryanair-weekly-2026-11-09.xlsx');
+  assert.match(file.contentType, /spreadsheetml/);
+  assert.equal(Buffer.from(file.base64, 'base64').subarray(0, 2).toString(), 'PK');
+
+  await assert.rejects(weeklyAttachment(schedule, settings, date, { load: async () => ({ ...record, builtAt: null }), rowsFn }), (e) => e.notReady === true && /isn’t built yet/.test(e.message));
+  await assert.rejects(weeklyAttachment({ kind: 'weekly', weeklyId: 'w-gone' }, settings, date, { load, rowsFn }), /removed/);
+});

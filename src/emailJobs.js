@@ -13,6 +13,7 @@ import { pdfContent, pdfFileName } from './pdfReport.js';
 import { buildPdf } from '../static/app/src/exportPdf.js';
 import { emailMessage, periodFor } from './email.js';
 import { graphToken, sendMail } from './graph.js';
+import { weeklyAttachment } from './weeklyEmail.js';
 import * as storage from './storage.js';
 
 /** The report, AI summary (optional) and PDF for a schedule, as the app. */
@@ -60,17 +61,25 @@ export async function sendSchedule(scheduleId, { reason = 'schedule', slot = nul
   // A test goes only to the admin's address.
   const target = overrideTo ? { ...schedule, internal: [overrideTo], customers: [] } : schedule;
   try {
-    const pdf = await schedulePdf(schedule, settings, now, { internal: target.customers.length === 0 });
+    const file = schedule.kind === 'weekly'
+      ? await weeklyAttachment(schedule, settings, now)
+      : await schedulePdf(schedule, settings, now, { internal: target.customers.length === 0 });
     const token = await graphToken(emailConfig, secret);
-    await sendMail(token, emailConfig.sender, emailMessage(target, pdf));
+    await sendMail(token, emailConfig.sender, emailMessage(target, file));
     const recipients = target.internal.length + target.customers.length;
-    await storage.updateScheduleState(scheduleId, { lastSentAt: now.toISOString(), lastError: null, queuedAt: null, ...(slot ? { lastSlot: slot } : {}) });
-    await storage.logEmail({ at: now.toISOString(), scheduleId, name: schedule.name, reason, recipients, period: `${pdf.from} to ${pdf.to}`, ok: true });
-    console.log(`email: sent ${scheduleId} (${reason}) to ${recipients} recipients, ${pdf.tickets} tickets, ${Math.round(pdf.pdfBase64.length / 1365)} KB, ${Date.now() - startedAt}ms`);
+    await storage.updateScheduleState(scheduleId, { lastSentAt: now.toISOString(), lastError: null, waiting: null, queuedAt: null, ...(slot ? { lastSlot: slot } : {}) });
+    await storage.logEmail({ at: now.toISOString(), scheduleId, name: schedule.name, reason, recipients, period: file.weekText ? `week ${file.weekText}` : `${file.from} to ${file.to}`, ok: true });
+    console.log(`email: sent ${scheduleId} (${reason}) to ${recipients} recipients, ${file.tickets} tickets, ${Math.round((file.base64 || file.pdfBase64).length / 1365)} KB, ${Date.now() - startedAt}ms`);
     return { sent: true };
   } catch (error) {
     const message = String(error.message || error).slice(0, 300);
-    await storage.updateScheduleState(scheduleId, { lastError: message, lastErrorAt: now.toISOString(), queuedAt: null, ...(slot ? { lastSlot: slot } : {}) });
+    // A scheduled weekly email waits for the week's build: the slot stays unsent, so the hourly scheduler queues it again.
+    if (error.notReady && reason === 'schedule') {
+      await storage.updateScheduleState(scheduleId, { waiting: message, queuedAt: null });
+      console.log(`email: ${scheduleId} waiting: ${message}`);
+      return { waiting: true };
+    }
+    await storage.updateScheduleState(scheduleId, { lastError: message, lastErrorAt: now.toISOString(), waiting: null, queuedAt: null, ...(slot ? { lastSlot: slot } : {}) });
     await storage.logEmail({ at: now.toISOString(), scheduleId, name: schedule.name, reason, ok: false, error: message });
     console.error(`email: ${scheduleId} failed: ${message}`);
     return { failed: true };
