@@ -279,8 +279,8 @@ export function weeklySheets(record, lists = null) {
   ];
 }
 
-export function weeklyWorkbook(record, lists = null) {
-  return workbook(weeklySheets(record, lists));
+export function weeklyWorkbook(record, lists = null, options = {}) {
+  return workbook(weeklySheets(record, lists), new Date(), options);
 }
 
 export function weeklyFileName(record) {
