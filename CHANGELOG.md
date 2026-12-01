@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.41.0 (2026-12-01)
+
+- **Email the Weekly SD report automatically.** Settings → Customers → Email reports: a schedule's *Report* can now be *Weekly SD report (Excel)*. Choose one of the weekly reports, the day and time (or Send now only) and the recipients; each email attaches last week's workbook, the same as Download Excel (ticket lists included), with whatever insights and actions agents have added by then. If the week isn't built yet at the scheduled time, the schedule shows *Waiting* and sends as soon as it is (checked hourly).
+- Excel files built on the server are compressed (a typical Ryanair week is about 0.5 MB instead of 5 MB), so they fit in an email.
+
 ## 1.40.0 (2026-11-25)
 
 - **Week-by-week comparison table** ("Backlog and ticket activity": the last three weeks side by side: open, created (in all, per organisation, per focus category), resolved, % resolved, average open ticket age, created and resolved week on week) on the Weekly report page, the portal and the PDF, after Key metrics. Week-on-week changes are green when better (fewer created, more resolved) and red when worse. For weeks built from 1.39.0.
