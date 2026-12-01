@@ -6,6 +6,7 @@
 // lists, pages read from Jira (src/weeklyRows.js).
 import { comparisonRows, noteLines, shortWeek, weekLabel } from './weekly.js';
 import { columnName, workbook } from './xlsx.js';
+import { escalationStatusText, escalationUpdateText } from './weeklyEscalations.js';
 
 const bold = (v) => ({ v, style: 'bold' });
 const title = (v) => ({ v, style: 'title' });
@@ -94,6 +95,24 @@ function actionsSheet(record) {
       ...heading(record, 'action register'),
       [bold('Action'), bold('Owner'), bold('Due'), bold('Status')],
       ...(actions.length ? actions.map((a) => [{ v: a.action, style: 'wrap' }, a.owner, a.due, a.status]) : [['No actions recorded.']]),
+    ],
+  };
+}
+
+/** Internal escalations (weeks built from 1.42.0 with a label set). */
+function escalationsSheet(record) {
+  const e = record.escalations;
+  if (!e) return null;
+  const empty = e.error ? `The escalations couldn’t be read when this week was built: ${e.error}` : 'No internal escalations this week.';
+  return {
+    name: 'Internal escalations',
+    columns: [14, 50, 12, 30, 22, 70],
+    rows: [
+      ...heading(record, 'internal escalations'),
+      [`Issues the service team spotted and escalated itself (tickets labelled “${e.label}”). The update is the latest comment shared with the customer.`],
+      [],
+      [bold('Ticket'), bold('Escalation'), bold('Raised'), bold('Status / owner'), bold('Linked tickets'), bold('Latest update / result')],
+      ...(e.rows.length ? e.rows.map((r) => [r.key, { v: r.summary, style: 'wrap' }, r.raised, escalationStatusText(r), r.linked, { v: escalationUpdateText(r), style: 'wrap' }]) : [[empty]]),
     ],
   };
 }
@@ -262,7 +281,7 @@ const sameName = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? 
  * ticket sheets. Weeks built before keep the earlier layout.
  */
 export function weeklySheets(record, lists = null) {
-  const rest = [workloadSheet(record), actionsSheet(record), progressSheet(record)];
+  const rest = [workloadSheet(record), escalationsSheet(record), actionsSheet(record), progressSheet(record)].filter(Boolean);
   if (!record.excel) return [metricsSheet(record), issuesSheet(record), ...rest];
   const label = shortWeek(record.week);
   const listSheets = lists ? [

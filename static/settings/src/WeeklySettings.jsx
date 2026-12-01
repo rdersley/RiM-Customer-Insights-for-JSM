@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { Button, Card, Field } from '@retailinmotion/ui/react';
 import { FOCUS_LABEL, MAX_FOCUS, MAX_WEEKLY_ORGS, MAX_WEEKLY_REPORTS } from '../../../src/weekly.js';
+import { DEFAULT_ESCALATION_LABEL } from '../../../src/weeklyEscalations.js';
 
 const CATEGORY_KINDS = ['option', 'cascading', 'options', 'named', 'strings', 'requestType'];
 
@@ -68,6 +69,11 @@ function ReportEditor({ report, index, organizations, fields, onChange, onRemove
               maxLength={FOCUS_LABEL} value={item.label} onChange={(e) => setFocus({ label: e.target.value })} />
           </div>;
         })}
+      </Field>
+      <Field label="Internal escalations label" htmlFor={id('escalations')}
+        help="Issues your team spots and escalates itself: give the ticket (usually a Problem) this Jira label and one of the report’s organisations. Each week lists the open ones and those resolved in the week, with owner, status and the latest comment shared with the customer. Leave empty to hide the section.">
+        <input id={id('escalations')} className="nq-input" maxLength={60} placeholder={DEFAULT_ESCALATION_LABEL}
+          value={report.escalationLabel ?? DEFAULT_ESCALATION_LABEL} onChange={(e) => set({ escalationLabel: e.target.value.replace(/[\s,"]/g, '') })} />
       </Field>
       <label className="cs-check">
         <input type="checkbox" className="nq-check" checked={report.aiNotes !== false} onChange={(e) => set({ aiNotes: e.target.checked })} />

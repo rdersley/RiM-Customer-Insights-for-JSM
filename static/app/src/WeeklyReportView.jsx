@@ -103,6 +103,27 @@ function Workload({ workload: w }) {
   </>;
 }
 
+/** Internal escalations (src/weeklyEscalations.js), read from Jira when the week was built. */
+function Escalations({ escalations: e }) {
+  if (e.error) return <Notice kind="warning">The escalations couldn’t be read when this week was built: {e.error}</Notice>;
+  if (!e.rows.length) return <EmptyState compact title="No internal escalations this week." />;
+  return <>
+    <div className="nq-table-wrap">
+      <table className="nq-table wk-table">
+        <thead><tr><th>Escalation</th><th>Raised</th><th>Status</th><th>Owner</th><th>Latest update / result</th></tr></thead>
+        <tbody>{e.rows.map((r) => <tr key={r.key}>
+          <td><strong>{r.key}</strong> {r.summary}{r.linked > 0 && <span className="nq-muted"> · {n(r.linked)} linked tickets</span>}</td>
+          <td>{r.raised}</td>
+          <td><Lozenge kind={r.open ? 'info' : 'success'}>{r.open ? r.status || 'Open' : r.resolution || 'Resolved'}</Lozenge>{!r.open && r.resolved && <div className="nq-muted">{r.resolved}</div>}</td>
+          <td>{r.owner || <span className="nq-muted">No owner yet</span>}</td>
+          <td>{r.update ? <>{r.update.date && <span className="nq-muted">{r.update.date}: </span>}{r.update.text}</> : <span className="nq-muted">No update shared yet.</span>}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <p className="nq-muted">Tickets labelled “{e.label}”. The update is the latest comment shared with the customer on each ticket.</p>
+  </>;
+}
+
 function Lines({ text, empty }) {
   const lines = noteLines(text);
   return lines.length ? <ul className="wk-lines">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : <p className="nq-muted">{empty}</p>;
@@ -134,6 +155,10 @@ export default function WeeklyReportView({ record, hideNotes = false }) {
     <Card title="Workload to resolve tickets" description="How much work last week’s resolved tickets took, by category.">
       <Workload workload={record.workload} />
     </Card>
+
+    {record.escalations && <Card title="Internal escalations" description="Issues the service team spotted and escalated itself: open at the end of the week or resolved during it.">
+      <Escalations escalations={record.escalations} />
+    </Card>}
 
     {!hideNotes && <>
       <Card title="Insights"><Lines text={notes.insights} empty="No insights added." /></Card>

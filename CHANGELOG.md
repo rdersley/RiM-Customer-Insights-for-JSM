@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.42.0 (2026-12-01)
+
+- **Internal escalations on the Weekly SD report.** Issues the service team spots and escalates itself now get their own section on the weekly report page, the portal, the PDF and the Excel workbook (a new *Internal escalations* sheet). Give the Jira ticket (usually a Problem) the label `internal-escalation` and one of the report's organisations. Each week then lists the ones still open at the end of the week and those resolved during it, with the date raised, status, owner, the number of linked tickets, and the latest comment shared with the customer as the update (or the resolution once closed). Jira stays the record, so there's nothing to retype. Read when the week is built, so rebuild a week to refresh it.
+- Settings → Weekly report: *Internal escalations label* per report (default `internal-escalation`; leave it empty to hide the section).
+
 ## 1.41.0 (2026-12-01)
 
 - **Email the Weekly SD report automatically.** Settings → Customers → Email reports: a schedule's *Report* can now be *Weekly SD report (Excel)*. Choose one of the weekly reports, the day and time (or Send now only) and the recipients; each email attaches last week's workbook, the same as Download Excel (ticket lists included), with whatever insights and actions agents have added by then. If the week isn't built yet at the scheduled time, the schedule shows *Waiting* and sends as soon as it is (checked hourly).

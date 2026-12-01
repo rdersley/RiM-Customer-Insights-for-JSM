@@ -87,7 +87,7 @@ resolver.define('reportLogos', async ({ payload, context }) => {
 const portalWeek = (r) => ({
   id: r.id, name: r.name, week: r.week, previousWeek: r.previousWeek, timeZone: r.timeZone, builtAt: r.builtAt, publishedAt: r.publishedAt,
   organizations: r.organizations, fields: r.fields, activity: r.activity, categories: r.categories, subcategories: r.subcategories, workload: r.workload, notes: r.notes,
-  excel: r.excel || null,
+  excel: r.excel || null, escalations: r.escalations || null,
 });
 
 resolver.define('myWeeklyReports', async ({ context }) => {
