@@ -5,6 +5,7 @@
 // be tested without a PDF library.
 import { changeText, comparisonRows, noteLines, shortWeek, weekLabel } from './weekly.js';
 import { minutesText } from './agents.js';
+import { escalationStatusText, escalationUpdateText } from './weeklyEscalations.js';
 
 const n = (value) => (value === null || value === undefined ? '–' : Number(value).toLocaleString('en-GB'));
 const pct = (value) => (value === null || value === undefined ? '–' : `${value}%`);
@@ -102,6 +103,24 @@ function actions(record) {
   };
 }
 
+/** Internal escalations, when the report has a label (weeks built from 1.42.0). */
+function escalations(record) {
+  const e = record.escalations;
+  if (!e) return null;
+  const title = 'Internal escalations';
+  if (e.error) return { title, notes: [`The escalations couldn’t be read when this week was built: ${e.error}`] };
+  if (!e.rows.length) return { title, notes: ['No internal escalations this week.'] };
+  return {
+    title,
+    tables: [{
+      columns: [{ label: 'Escalation', weight: 3.4 }, { label: 'Raised', weight: 1.2 }, { label: 'Status / owner', weight: 2 }, { label: 'Latest update / result', weight: 4 }],
+      rows: e.rows.map((r) => [`${r.key} ${r.summary}${r.linked ? ` (${r.linked} linked)` : ''}`, r.raised || '–', escalationStatusText(r), escalationUpdateText(r)]),
+      wrap: true,
+    }],
+    notes: [`Issues the service team spotted and escalated itself (tickets labelled “${e.label}”), open at the end of the week or resolved during it. The update is the latest comment shared with the customer.`],
+  };
+}
+
 function bullets(title, text) {
   const lines = noteLines(text);
   return { title, bullets: lines.length ? lines : null, notes: lines.length ? [] : ['–'] };
@@ -120,6 +139,7 @@ export function weeklyPdfContent(record) {
       comparison(record),
       issues(record),
       workload(record),
+      escalations(record),
       bullets('Insights', n2.insights),
       actions(record),
       { title: 'Progress', groups: [bullets('Completed this week', n2.completed), bullets('In progress', n2.inProgress), bullets('Next steps', n2.nextSteps)] },

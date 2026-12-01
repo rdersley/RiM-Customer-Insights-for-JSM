@@ -12,6 +12,9 @@ import { backlogWeeks, categoryTables, EMPTY_NOTES, focusOf, inFocus, isMonday, 
 import { plainText } from './ticketSummary.js';
 import { deleteWeekly, listWeekly, loadSettings, loadWeekly, saveWeekly } from './storage.js';
 import { carriedActions, notesAfterBuild, suggestTrends, suggestWeeklyNotes } from './weeklyAi.js';
+import { escalationJql, escalationLabelOf, escalationRows, latestUpdate, MAX_ESCALATIONS } from './weeklyEscalations.js';
+import { appJira } from './ticketSummaryJobs.js';
+import { withoutQuoted } from './ticketSummary.js';
 
 const MAX_TICKETS = 20000;
 const JOB_BUDGET_MS = 600000; // the consumer has 15 minutes
@@ -132,6 +135,35 @@ export function trendInput(issues, tickets, week, focus, overviewFieldId) {
   }));
 }
 
+/**
+ * Internal escalations for the week (src/weeklyEscalations.js): tickets with the
+ * report's label in its scope, and the latest comment shared with the customer
+ * on each. A failure here leaves an error on the section, never fails the build.
+ */
+export async function weeklyEscalations(config, scope, week, deadline, { search = searchAll, comments = (key) => appJira().publicComments(key) } = {}) {
+  const label = escalationLabelOf(config.escalationLabel);
+  if (!label) return null;
+  try {
+    // A day early: JQL dates are in the site's time zone, the week in Irish time.
+    const since = new Date(week.start - 86400000).toISOString().slice(0, 10);
+    const issues = (await search(escalationJql(scope, label, since), ['summary', 'created', 'status', 'assignee', 'priority', 'resolution', 'resolutiondate', 'issuelinks'], deadline)).slice(0, MAX_ESCALATIONS * 2);
+    const shown = escalationRows(issues, new Map(), week);
+    const updates = new Map();
+    for (const row of shown) {
+      if (Date.now() > deadline) break;
+      try {
+        updates.set(row.key, latestUpdate(await comments(row.key), (body) => withoutQuoted(plainText(body))));
+      } catch (error) {
+        console.warn(`weekly: comments for ${row.key} not read: ${error.message}`);
+      }
+    }
+    return { label, rows: escalationRows(issues, updates, week), error: null };
+  } catch (error) {
+    console.warn(`weekly: escalations not read for ${config.id}: ${error.message}`);
+    return { label, rows: [], error: String(error.message || error).slice(0, 300) };
+  }
+}
+
 export async function buildWeekly(reportId, from) {
   if (!isMonday(from)) return { skipped: 'not a week' };
   const startedAt = Date.now();
@@ -189,9 +221,10 @@ export async function buildWeekly(reportId, from) {
       categories: config.categoryField ? categoryTables(tickets, week) : null,
       trends: config.aiNotes === false ? null : await suggestTrends(trendInput(issues, tickets, week, focus, overviewFieldId)),
     };
+    const escalations = await weeklyEscalations(config, scope, week, deadline);
     // Keep the notes agents saved and the portal setting.
     const existing = await loadWeekly(reportId, week.from);
-    await saveWeekly({ publishedAt: null, ...existing, ...report, excel, notes: notesAfterBuild(existing, suggested), suggested, queuedAt: null, lastError: null, lastErrorAt: null });
+    await saveWeekly({ publishedAt: null, ...existing, ...report, excel, escalations, notes: notesAfterBuild(existing, suggested), suggested, queuedAt: null, lastError: null, lastErrorAt: null });
     console.log(`weekly: built ${reportId} ${week.from} in ${Date.now() - startedAt}ms, ${issues.length} tickets, ${resolvedIssues.length} resolved (${Object.keys(effort).length} with history)`);
     return { built: true };
   } catch (error) {

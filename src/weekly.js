@@ -18,6 +18,8 @@ export const FOCUS_LABEL = 12;
 const DAY = 86400000;
 const HOUR = 3600000;
 
+import { escalationLabelOf } from './weeklyEscalations.js';
+
 const clip = (value, length) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, length);
 const round1 = (n) => Math.round(n * 10) / 10;
 const pct = (part, whole) => (whole > 0 ? round1((part / whole) * 100) : null);
@@ -113,6 +115,8 @@ export function sanitizeWeekly(input, organizations = [], selectable = []) {
       portal: r?.portal === true,
       // Insights and suggested actions written by AI at each build (src/weeklyAi.js).
       aiNotes: r?.aiNotes !== false,
+      // Internal escalations: tickets with this label (src/weeklyEscalations.js); '' leaves the section out.
+      escalationLabel: escalationLabelOf(r?.escalationLabel),
       focus: (Array.isArray(r?.focus) ? r.focus : [])
         .map((f) => ({ name: clip(f?.name, 80), label: clip(f?.label, FOCUS_LABEL) }))
         .filter((f) => f.name).slice(0, MAX_FOCUS),
