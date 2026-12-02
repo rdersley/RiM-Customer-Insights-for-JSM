@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.44.0 (2026-12-02)
+
+- Weekly SD report: rebuilding a week whose notes were already saved now fills any text box left empty (Insights, Completed, In progress, Next steps) with the new AI text. Text agents typed and the action register are left as they are.
+
 ## 1.43.0 (2026-12-02)
 
 - Weekly SD report, internal escalations: also lists escalations raised after the week ended (up to when the week is built or rebuilt), as they are now and marked *Raised after the week*. Escalations raised earlier and still open at the end of the week, and those resolved in it, are listed as before.

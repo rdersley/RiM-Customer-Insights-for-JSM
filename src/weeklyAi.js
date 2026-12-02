@@ -130,10 +130,17 @@ export async function suggestWeeklyNotes(report, { examples = {}, previous = nul
 
 /**
  * The notes a build saves: the suggestions while agents haven't saved their
- * own (`notesSavedAt`), otherwise the agents' notes unchanged.
+ * own (`notesSavedAt`). Once they have, their notes are kept, except that a
+ * text box they left empty (insights or progress) takes the new AI text;
+ * the action register is never changed.
  */
 export function notesAfterBuild(existing, suggested) {
-  if (existing?.notesSavedAt) return existing.notes;
+  if (existing?.notesSavedAt) {
+    const saved = existing.notes || EMPTY_NOTES;
+    const fill = Object.fromEntries(['insights', 'completed', 'inProgress', 'nextSteps']
+      .filter((k) => !String(saved[k] || '').trim() && suggested?.[k]).map((k) => [k, suggested[k]]));
+    return Object.keys(fill).length ? { ...saved, ...fill } : saved;
+  }
   const progress = (key) => suggested[key] || existing?.notes?.[key] || '';
   return { ...EMPTY_NOTES, ...existing?.notes, insights: suggested.insights, actions: suggested.actions, completed: progress('completed'), inProgress: progress('inProgress'), nextSteps: progress('nextSteps') };
 }
