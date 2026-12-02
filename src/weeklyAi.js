@@ -187,12 +187,25 @@ Group them into issue trends by the problem the customer reported, so a manager 
 For each trend give the devices affected when the tickets say, the n of its tickets, and one example ticket with one or two sentences on what happened and what support did.
 Use only the text given. No people's names, emails, phone numbers or crew codes. Plain British English. Call issue_trends once.`;
 
+// Models sometimes send a nested list as JSON text ("[{...}]") or numbers as text ("3", "n3").
+function listOf(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (text.startsWith('[')) { try { const parsed = JSON.parse(text); if (Array.isArray(parsed)) return parsed; } catch { /* fall through */ } }
+    return text ? text.split(/[\s,;]+/) : [];
+  }
+  return [];
+}
+const ticketNumber = (n) => Number(String(n ?? '').replace(/^\s*n\s*/i, ''));
+
 /** Trends from the model's answer: ticket numbers (1-based n) turned into keys, each counted once, biggest first, ranked. */
 export function parseTrends(raw, tickets) {
-  const keyOf = (n) => tickets[Number(n) - 1]?.key || '';
+  const keyOf = (n) => tickets[ticketNumber(n) - 1]?.key || '';
   const taken = new Set();
-  return (Array.isArray(raw?.trends) ? raw.trends : []).map((t) => {
-    const keys = (Array.isArray(t?.tickets) ? t.tickets : []).map(keyOf).filter((k) => k && !taken.has(k) && taken.add(k));
+  const trends = Array.isArray(raw?.trends) ? raw.trends : listOf(raw?.trends).filter((t) => t && typeof t === 'object');
+  return trends.map((t) => {
+    const keys = listOf(t?.tickets).map(keyOf).filter((k) => k && !taken.has(k) && taken.add(k));
     const exampleKey = keys.includes(keyOf(t?.example)) ? keyOf(t.example) : keys[0] || '';
     return { title: clip(t?.title, 200), devices: clip(t?.devices, 160), count: keys.length, keys, exampleKey, example: clip(t?.exampleText, 500) };
   }).filter((t) => t.title && t.count)
@@ -215,7 +228,11 @@ export async function suggestTrends(groups, { chatFn = forgeChat, models = MODEL
         { role: 'system', content: TREND_SYSTEM },
         { role: 'user', content: `Category: ${clip(g.name, 80)}\nTickets as JSON:\n${JSON.stringify(tickets.map((t, i) => ({ n: i + 1, text: t.text })))}` },
       ], TREND_TOOL, { maxTokens: 6000 });
-      out.push({ name: g.name, label: g.label, tickets: g.tickets.length, sent: tickets.length, trends: parseTrends(raw, tickets), model, error: null });
+      const trends = parseTrends(raw, tickets);
+      // An answer with nothing usable is shown as an error (with a rebuild hint), not as "No trends found".
+      const error = trends.length ? null : `The AI answer had no usable trends (${raw ? `trends: ${Array.isArray(raw.trends) ? `${raw.trends.length} items` : typeof raw.trends}` : 'no answer'})`;
+      if (error) console.log(`weekly: AI trends empty for ${g.name}: ${JSON.stringify(raw).slice(0, 400)}`);
+      out.push({ name: g.name, label: g.label, tickets: g.tickets.length, sent: tickets.length, trends, model, error });
     } catch (error) {
       console.log(`weekly: AI trends failed for ${g.name}: ${error.message}`);
       out.push({ name: g.name, label: g.label, tickets: g.tickets.length, trends: [], model: null, error: String(error.message || error).slice(0, 300) });

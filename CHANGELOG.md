@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.44.1 (2026-12-02)
+
+- Weekly SD report, Excel trend analysis: the AI issue trends (Top 10 vPOS / Hardware issues) are read when the model sends its lists as text, which left both tables showing "No trends found." An answer with no usable trends now shows as an error with a rebuild hint, and is logged.
+
 ## 1.44.0 (2026-12-02)
 
 - Weekly SD report: rebuilding a week whose notes were already saved now fills any text box left empty (Insights, Completed, In progress, Next steps) with the new AI text. Text agents typed and the action register are left as they are.
