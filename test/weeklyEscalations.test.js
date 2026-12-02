@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_ESCALATION_LABEL, escalationJql, escalationLabelOf, escalationRows, latestUpdate } from '../src/weeklyEscalations.js';
+import { DEFAULT_ESCALATION_LABEL, escalationJql, escalationStatusText, escalationLabelOf, escalationRows, latestUpdate } from '../src/weeklyEscalations.js';
 import { sanitizeNotes, sanitizeWeekly, weekOf, weeklyReport } from '../src/weekly.js';
 import { weeklyEscalations } from '../src/weeklyJobs.js';
 import { weeklyPdfContent } from '../src/weeklyPdf.js';
@@ -34,15 +34,25 @@ test('rows: open at week end or resolved in it, open first, with owner, links an
     issue('SD-4', { created: '2026-11-30T08:00:00.000+0000' }), // raised after the week
     issue('SD-5', { created: '2026-11-12T08:00:00.000+0000', resolutiondate: '2026-11-30T09:00:00.000+0000', resolution: { name: 'Done' }, status: { name: 'Resolved' } }), // resolved after the week
   ];
-  const rows = escalationRows(issues, new Map([['SD-1', { created: '2026-11-28', text: 'Logs collected from 11 devices.' }]]), week);
-  assert.deepEqual(rows.map((r) => r.key), ['SD-1', 'SD-5', 'SD-2']);
-  assert.deepEqual(rows[0], { key: 'SD-1', summary: 'SD-1 summary', raised: '2026-11-19', status: 'Waiting for Support', open: true, owner: null, priority: null, linked: 3, update: { date: '2026-11-28', text: 'Logs collected from 11 devices.' }, resolution: null, resolved: null });
-  assert.equal(rows[1].status, 'Open at week end');
-  assert.equal(rows[1].open, true);
-  assert.equal(rows[2].open, false);
-  assert.equal(rows[2].resolution, 'Done');
-  assert.equal(rows[2].resolved, '2026-11-26');
-  assert.equal(rows[2].owner, 'Gareth Ortega');
+  issues.push(issue('SD-6', { created: '2026-12-01T19:31:00.000+0000', resolutiondate: '2026-12-02T09:00:00.000+0000', resolution: { name: 'Done' }, status: { name: 'Resolved' } })); // raised and resolved after the week
+  const all = escalationRows(issues, new Map([['SD-1', { created: '2026-11-28', text: 'Logs collected from 11 devices.' }]]), week);
+  // Raised after the week: open first (newest first), shown as now.
+  assert.deepEqual(all.map((r) => r.key), ['SD-4', 'SD-1', 'SD-5', 'SD-6', 'SD-2']);
+  assert.deepEqual([all[0].afterWeek, all[0].open, all[0].status, all[0].raised], [true, true, 'Waiting for Support', '2026-11-30']);
+  assert.deepEqual([all[3].afterWeek, all[3].open, all[3].resolution, all[3].resolved], [true, false, 'Done', '2026-12-02']);
+  assert.equal(escalationStatusText(all[0]), 'Raised after the week · Waiting for Support · no owner yet');
+  assert.equal(escalationStatusText(all[4]), 'Done 2026-11-26');
+  issues.splice(3, 1);
+  issues.pop();
+  const rowsIn = escalationRows(issues, new Map([['SD-1', { created: '2026-11-28', text: 'Logs collected from 11 devices.' }]]), week);
+  assert.deepEqual(rowsIn.map((r) => r.key), ['SD-1', 'SD-5', 'SD-2']);
+  assert.deepEqual(rowsIn[0], { key: 'SD-1', summary: 'SD-1 summary', raised: '2026-11-19', status: 'Waiting for Support', open: true, afterWeek: false, owner: null, priority: null, linked: 3, update: { date: '2026-11-28', text: 'Logs collected from 11 devices.' }, resolution: null, resolved: null });
+  assert.equal(rowsIn[1].status, 'Open at week end');
+  assert.equal(rowsIn[1].open, true);
+  assert.equal(rowsIn[2].open, false);
+  assert.equal(rowsIn[2].resolution, 'Done');
+  assert.equal(rowsIn[2].resolved, '2026-11-26');
+  assert.equal(rowsIn[2].owner, 'Gareth Ortega');
 });
 
 test('latest update: newest public comment with text', () => {

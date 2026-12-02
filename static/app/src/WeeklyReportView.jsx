@@ -114,7 +114,7 @@ function Escalations({ escalations: e }) {
         <tbody>{e.rows.map((r) => <tr key={r.key}>
           <td><strong>{r.key}</strong> {r.summary}{r.linked > 0 && <span className="nq-muted"> · {n(r.linked)} linked tickets</span>}</td>
           <td>{r.raised}</td>
-          <td><Lozenge kind={r.open ? 'info' : 'success'}>{r.open ? r.status || 'Open' : r.resolution || 'Resolved'}</Lozenge>{!r.open && r.resolved && <div className="nq-muted">{r.resolved}</div>}</td>
+          <td><Lozenge kind={r.open ? 'info' : 'success'}>{r.open ? r.status || 'Open' : r.resolution || 'Resolved'}</Lozenge>{!r.open && r.resolved && <div className="nq-muted">{r.resolved}</div>}{r.afterWeek && <div className="nq-muted">Raised after the week</div>}</td>
           <td>{r.owner || <span className="nq-muted">No owner yet</span>}</td>
           <td>{r.update ? <>{r.update.date && <span className="nq-muted">{r.update.date}: </span>}{r.update.text}</> : <span className="nq-muted">No update shared yet.</span>}</td>
         </tr>)}</tbody>
@@ -156,7 +156,7 @@ export default function WeeklyReportView({ record, hideNotes = false }) {
       <Workload workload={record.workload} />
     </Card>
 
-    {record.escalations && <Card title="Internal escalations" description="Issues the service team spotted and escalated itself: open at the end of the week or resolved during it.">
+    {record.escalations && <Card title="Internal escalations" description="Issues the service team spotted and escalated itself: open at the end of the week or resolved during it, and any raised since.">
       <Escalations escalations={record.escalations} />
     </Card>}
 

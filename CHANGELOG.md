@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.43.0 (2026-12-02)
+
+- Weekly SD report, internal escalations: also lists escalations raised after the week ended (up to when the week is built or rebuilt), as they are now and marked *Raised after the week*. Escalations raised earlier and still open at the end of the week, and those resolved in it, are listed as before.
+
 ## 1.42.0 (2026-12-01)
 
 - **Internal escalations on the Weekly SD report.** Issues the service team spots and escalates itself now get their own section on the weekly report page, the portal, the PDF and the Excel workbook (a new *Internal escalations* sheet). Give the Jira ticket (usually a Problem) the label `internal-escalation` and one of the report's organisations. Each week then lists the ones still open at the end of the week and those resolved during it, with the date raised, status, owner, the number of linked tickets, and the latest comment shared with the customer as the update (or the resolution once closed). Jira stays the record, so there's nothing to retype. Read when the week is built, so rebuild a week to refresh it.
