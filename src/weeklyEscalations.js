@@ -26,7 +26,8 @@ export function escalationJql(scope, label, since) {
 
 /**
  * Escalations for the week: raised before the week ended and still open, or
- * resolved during it. `updates` maps a key to its latest public comment
+ * resolved during it, plus those raised since the week ended (up to the
+ * build), shown as they are now and marked `afterWeek`. `updates` maps a key to its latest public comment
  * ({ created, text }). Open ones first, then newest.
  */
 export function escalationRows(issues, updates, week) {
@@ -36,17 +37,19 @@ export function escalationRows(issues, updates, week) {
     const resolved = Date.parse(f.resolutiondate);
     return { issue, f, created, resolved: Number.isFinite(resolved) ? resolved : null };
   })
-    .filter(({ created, resolved }) => Number.isFinite(created) && created < week.end && (resolved === null || resolved >= week.start))
+    .filter(({ created, resolved }) => Number.isFinite(created) && (resolved === null || resolved >= week.start))
     .map(({ issue, f, created, resolved }) => {
       const update = updates?.get?.(issue.key) || null;
-      // Resolved after the week ended: shown as open, as it was on Sunday.
-      const closed = resolved !== null && resolved < week.end;
+      const afterWeek = created >= week.end;
+      // Raised in time but resolved after the week ended: shown as open, as it was on Sunday.
+      const closed = resolved !== null && (afterWeek || resolved < week.end);
       return {
         key: issue.key,
         summary: clip(f.summary, 200),
         raised: day(created),
         status: closed ? clip(f.status?.name || 'Resolved', 60) : (resolved !== null ? 'Open at week end' : clip(f.status?.name, 60)),
         open: !closed,
+        afterWeek,
         owner: clip(f.assignee?.displayName, 80) || null,
         priority: clip(f.priority?.name, 30) || null,
         linked: Array.isArray(f.issuelinks) ? f.issuelinks.length : 0,
@@ -72,7 +75,7 @@ export function latestUpdate(comments, toText) {
 
 /** Text lines shared by the PDF and Excel: status with owner, and the update or result. */
 export function escalationStatusText(row) {
-  return row.open ? `${row.status || 'Open'}${row.owner ? ` · ${row.owner}` : ' · no owner yet'}` : `${row.resolution || 'Resolved'} ${row.resolved || ''}`.trim();
+  return (row.afterWeek ? 'Raised after the week · ' : '') + (row.open ? `${row.status || 'Open'}${row.owner ? ` · ${row.owner}` : ' · no owner yet'}` : `${row.resolution || 'Resolved'} ${row.resolved || ''}`.trim());
 }
 
 export function escalationUpdateText(row) {
