@@ -79,6 +79,27 @@ test('trends: ticket numbers become keys, each ticket counted once, ranked by co
   ]);
 });
 
+test('trends: lists sent as JSON text and numbers as text are read', () => {
+  const list = [{ key: 'SD-1' }, { key: 'SD-2' }, { key: 'SD-3' }];
+  const raw = { trends: JSON.stringify([
+    { title: 'Pairing failures', tickets: '[1, 2]', example: '2', exampleText: 'Would not pair.' },
+    { title: 'Charging', tickets: ['n3'] },
+  ]) };
+  const out = parseTrends(raw, list);
+  assert.deepEqual(out.map((t) => [t.title, t.keys, t.exampleKey]), [['Pairing failures', ['SD-1', 'SD-2'], 'SD-2'], ['Charging', ['SD-3'], 'SD-3']]);
+  assert.deepEqual(parseTrends({ trends: [{ title: 'Text list', tickets: '1, 3' }] }, list)[0].keys, ['SD-1', 'SD-3']);
+});
+
+test('trends: an answer with no usable trends is an error, not "No trends found"', async () => {
+  const groups = [{ name: 'vPos Device', label: 'vPOS', tickets: [{ key: 'SD-9', text: 'Pairing failed' }] }];
+  const answer = (args) => async () => ({ choices: [{ message: { tool_calls: [{ function: { name: 'issue_trends', arguments: JSON.stringify(args) } }] } }] });
+  const out = await suggestTrends(groups, { chatFn: answer({ trends: [] }), models: ['m'] });
+  assert.deepEqual(out.groups[0].trends, []);
+  assert.match(out.groups[0].error, /no usable trends \(trends: 0 items\)/);
+  const none = await suggestTrends(groups, { chatFn: async () => ({ choices: [{ message: { content: 'Sorry' } }] }), models: ['m'] });
+  assert.match(none.groups[0].error, /no answer/);
+});
+
 test('trends: the overview is sent by number, the output limit raised, failures recorded', async () => {
   const sent = [];
   const chatFn = async (req) => {
