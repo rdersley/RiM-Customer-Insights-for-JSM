@@ -50,6 +50,10 @@ test('a build fills the notes until agents save their own', () => {
   assert.equal(notesAfterBuild({ notes: { insights: 'old', completed: 'kept' } }, suggested).completed, 'kept');
   const saved = { notesSavedAt: 'x', notes: { insights: 'mine', actions: [] } };
   assert.equal(notesAfterBuild(saved, suggested), saved.notes);
+  // Saved with Insights left empty: the new AI insights fill it; actions and typed text stay.
+  const blank = { notesSavedAt: 'x', notes: { insights: ' ', actions: [{ action: 'kept', status: 'Open' }], completed: 'typed', inProgress: '', nextSteps: '' } };
+  const filled = notesAfterBuild(blank, { ...suggested, completed: 'AI done', inProgress: 'AI doing' });
+  assert.deepEqual(filled, { insights: 'AI', actions: blank.notes.actions, completed: 'typed', inProgress: 'AI doing', nextSteps: '' });
   assert.equal(sanitizeNotes({ actions: [{ action: 'x', source: 'ai' }, { action: 'y', source: 'hack' }] }).actions.map((a) => a.source).join(), 'ai,');
 });
 
